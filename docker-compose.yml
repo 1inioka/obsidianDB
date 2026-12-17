@@ -1,0 +1,59 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
+      POSTGRES_DB: ${POSTGRES_DB:-obsidiandb}
+    ports:
+      - "${PG_PORT:-5432}:5432"
+    volumes:
+      - pg_data:/var/lib/postgresql/data
+      - ./sql/01_schema.sql:/docker-entrypoint-initdb.d/01_schema.sql:ro
+      - ./sql/02_triggers_procs.sql:/docker-entrypoint-initdb.d/02_triggers_procs.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d obsidiandb"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  neo4j:
+    image: neo4j:5-community
+    environment:
+      NEO4J_AUTH: neo4j/obsidian_neo4j_pass
+      NEO4J_server_memory_heap_initial__size: 256m
+      NEO4J_server_memory_heap_max__size: 512m
+    ports:
+      - "${NEO4J_HTTP_PORT:-7474}:7474"
+      - "${NEO4J_BOLT_PORT:-7687}:7687"
+    volumes:
+      - neo4j_data:/data
+    healthcheck:
+      test: ["CMD-SHELL", "cypher-shell -u neo4j -p obsidian_neo4j_pass 'RETURN 1' || exit 1"]
+      interval: 5s
+      timeout: 5s
+      retries: 15
+
+  api:
+    build: .
+    environment:
+      POSTGRES_DSN: postgresql://postgres:postgres@postgres:5432/obsidiandb
+      POSTGRES_APP_DSN: postgresql://obsidian_app:obsidian_app_pass@postgres:5432/obsidiandb
+      NEO4J_URI: bolt://neo4j:7687
+      NEO4J_USER: neo4j
+      NEO4J_PASSWORD: obsidian_neo4j_pass
+      VAULT_PATH: /vault
+      IGNORE_DIRS: ${IGNORE_DIRS:-}
+    ports:
+      - "${API_PORT:-8000}:8000"
+    volumes:
+      - ${VAULT_HOST_PATH:-./sample_vault}:/vault:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+      neo4j:
+        condition: service_healthy
+
+volumes:
+  pg_data:
+  neo4j_data:
